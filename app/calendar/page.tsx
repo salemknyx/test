@@ -47,6 +47,7 @@ export default function CalendarPage() {
     location: "",
     customer_id: "",
   });
+  const [sendConfirm, setSendConfirm] = useState(true);
 
   const weekEnd = useMemo(
     () => new Date(weekStart.getTime() + 7 * 86400000),
@@ -81,6 +82,7 @@ export default function CalendarPage() {
         starts_at: start.toISOString(),
         ends_at: new Date(start.getTime() + Number(form.duration) * 60000).toISOString(),
         location: form.location,
+        send_confirmation: Boolean(form.customer_id) && sendConfirm,
       }),
     });
     setShowForm(false);
@@ -93,6 +95,19 @@ export default function CalendarPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
+    });
+    load();
+  }
+
+  async function sendReminder(a: Appt) {
+    await fetch("/api/emails", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer_id: a.customer_id,
+        appointment_id: a.id,
+        template: a.type === "delivery" ? "appt_delivery_confirm" : "appt_test_drive_reminder",
+      }),
     });
     load();
   }
@@ -155,6 +170,12 @@ export default function CalendarPage() {
             <label className="label">Location</label>
             <input className="input" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
           </div>
+          {form.customer_id && (
+            <label className="flex items-center gap-2 text-sm md:col-span-3 self-end pb-2">
+              <input type="checkbox" checked={sendConfirm} onChange={(e) => setSendConfirm(e.target.checked)} />
+              Email confirmation to customer
+            </label>
+          )}
           <div className="flex gap-2 justify-end items-end">
             <button type="button" className="btn-ghost" onClick={() => setShowForm(false)}>Cancel</button>
             <button type="submit" className="btn-primary">Schedule</button>
@@ -186,6 +207,9 @@ export default function CalendarPage() {
                     <div className="flex gap-1 mt-1">
                       {a.status === "scheduled" && (
                         <button className="text-emerald-700 hover:underline" onClick={() => setStatus(a.id, "completed")}>✓ done</button>
+                      )}
+                      {a.customer_id && a.status === "scheduled" && (
+                        <button className="text-brand-600 hover:underline" onClick={() => sendReminder(a)}>✉️ remind</button>
                       )}
                       <button className="text-rose-600 hover:underline" onClick={() => setStatus(a.id, "cancelled")}>✕ cancel</button>
                     </div>

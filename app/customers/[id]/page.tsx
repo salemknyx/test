@@ -38,6 +38,15 @@ type Detail = {
   stages: string[];
 };
 
+type TemplatePick = {
+  key: string;
+  label: string;
+  audience: string;
+  description: string;
+  rendered_subject: string | null;
+  rendered_body: string | null;
+};
+
 const TABS = ["Email", "Files", "TurboPass", "Appointments", "Activity"] as const;
 
 export default function CustomerPage() {
@@ -51,6 +60,9 @@ export default function CustomerPage() {
   const [last4, setLast4] = useState("");
   const [busy, setBusy] = useState(false);
   const [appt, setAppt] = useState({ title: "", type: "test_drive", starts_at: "", location: "" });
+  const [templates, setTemplates] = useState<TemplatePick[]>([]);
+  const [followUp, setFollowUp] = useState({ enabled: false, when: "" });
+  const [sendConfirm, setSendConfirm] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploadMsg, setUploadMsg] = useState("");
@@ -63,7 +75,10 @@ export default function CustomerPage() {
 
   useEffect(() => {
     load();
-  }, [load]);
+    fetch(`/api/emails/templates?customer_id=${id}`)
+      .then((r) => r.json())
+      .then((d) => setTemplates(d.templates ?? []));
+  }, [load, id]);
 
   if (!data?.customer) return <div className="text-slate-500">Loading…</div>;
   const c = data.customer;
@@ -86,7 +101,23 @@ export default function CustomerPage() {
       body: JSON.stringify({ customer_id: id, ...compose }),
     });
     if (res.ok) {
+      if (followUp.enabled && followUp.when) {
+        const start = new Date(followUp.when);
+        await fetch("/api/appointments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customer_id: id,
+            title: `Follow up: ${c?.first_name ?? "customer"} (after email)`,
+            type: "follow_up",
+            starts_at: start.toISOString(),
+            ends_at: new Date(start.getTime() + 900000).toISOString(),
+            location: "Phone / email",
+          }),
+        });
+      }
       setCompose({ subject: "", body: "" });
+      setFollowUp({ enabled: false, when: "" });
       load();
     }
     setSending(false);
@@ -155,6 +186,7 @@ export default function CustomerPage() {
         starts_at: start.toISOString(),
         ends_at: new Date(start.getTime() + 1800000).toISOString(),
         location: appt.location,
+        send_confirmation: sendConfirm,
       }),
     });
     setAppt({ title: "", type: "test_drive", starts_at: "", location: "" });
@@ -220,24 +252,33 @@ export default function CustomerPage() {
           </div>
 
           <div className="card p-5">
-            <p className="label">Quick templates (sends immediately)</p>
-            <div className="flex flex-wrap gap-2 mb-4">
-              {["test_drive", "docs", "follow_up", "turbopass_invite"].map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  className="btn-ghost !py-1 !px-2.5 !text-xs"
-                  onClick={async () => {
-                    const res = await fetch("/api/emails", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ customer_id: id, template: t }),
-                    });
-                    if (res.ok) load();
-                  }}
-                >
-                  {t.replace("_", " ")}
-                </button>
+            <p className="label">Ready-to-go templates (click to load into compose)</p>
+            <div className="grid md:grid-cols-2 gap-2 mb-4">
+              {[["New leads", "new_lead"], ["Sales customers", "sales_customer"]].map(([groupLabel, audience]) => (
+                <div key={audience}>
+                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1.5">{groupLabel}</p>
+                  <div className="space-y-1.5">
+                    {templates
+                      .filter((t) => t.audience === audience)
+                      .map((t) => (
+                        <button
+                          key={t.key}
+                          type="button"
+                          title={t.description}
+                          onClick={() =>
+                            setCompose({
+                              subject: t.rendered_subject ?? "",
+                              body: t.rendered_body ?? "",
+                            })
+                          }
+                          className="w-full text-left rounded-lg border border-slate-200 px-3 py-2 hover:border-brand-400 hover:bg-brand-50 transition-colors"
+                        >
+                          <div className="text-sm font-medium">{t.label}</div>
+                          <div className="text-xs text-slate-400 truncate">{t.description}</div>
+                        </button>
+                      ))}
+                  </div>
+                </div>
               ))}
             </div>
             <form onSubmit={sendEmail} className="space-y-3">
@@ -248,6 +289,25 @@ export default function CustomerPage() {
               <div>
                 <label className="label">Message</label>
                 <textarea className="input" rows={4} value={compose.body} onChange={(e) => setCompose({ ...compose, body: e.target.value })} required />
+              </div>
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={followUp.enabled}
+                    onChange={(e) => setFollowUp({ ...followUp, enabled: e.target.checked })}
+                  />
+                  Also schedule a calendar follow-up for this customer
+                </label>
+                {followUp.enabled && (
+                  <input
+                    className="input mt-2"
+                    type="datetime-local"
+                    value={followUp.when}
+                    onChange={(e) => setFollowUp({ ...followUp, when: e.target.value })}
+                    required
+                  />
+                )}
               </div>
               <button className="btn-primary" disabled={sending}>{sending ? "Sending…" : "Send Email"}</button>
             </form>
@@ -376,6 +436,10 @@ export default function CustomerPage() {
               <label className="label">Location</label>
               <input className="input" value={appt.location} onChange={(e) => setAppt({ ...appt, location: e.target.value })} />
             </div>
+            <label className="flex items-center gap-2 text-sm md:col-span-4">
+              <input type="checkbox" checked={sendConfirm} onChange={(e) => setSendConfirm(e.target.checked)} />
+              Email confirmation to customer ({appt.type === "delivery" ? "delivery details" : "test drive details"})
+            </label>
             <button className="btn-primary">Schedule</button>
           </form>
           <div className="card divide-y divide-slate-100">

@@ -1,5 +1,7 @@
-import { db, logActivity, type AppointmentRow } from "@/lib/db";
+import { db, logActivity, type AppointmentRow, type CustomerRow } from "@/lib/db";
 import { fail, ok, readJson } from "@/lib/api";
+import { getTemplate, renderTemplate } from "@/lib/email-templates";
+import { dealershipName, sendAndLogEmail } from "@/lib/mailer";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,13 @@ type NewAppt = {
   ends_at?: string;
   location?: string;
   notes?: string;
+  send_confirmation?: boolean;
+};
+
+const CONFIRMATION_TEMPLATE_BY_TYPE: Record<string, string> = {
+  test_drive: "appt_test_drive_confirm",
+  delivery: "appt_delivery_confirm",
+  f_i: "appt_delivery_confirm",
 };
 
 export async function POST(req: Request) {
@@ -49,9 +58,36 @@ export async function POST(req: Request) {
       body.notes ?? ""
     );
   const id = Number(result.lastInsertRowid);
+
+  let confirmation: { status: string } | null = null;
   if (body.customer_id) {
-    logActivity(body.customer_id, "appointment", `Appointment scheduled: ${body.title}`);
+    const customer = db
+      .prepare("SELECT * FROM customers WHERE id = ?")
+      .get(Number(body.customer_id)) as CustomerRow | undefined;
+    const appointment = db.prepare("SELECT * FROM appointments WHERE id = ?").get(id) as
+      | AppointmentRow
+      | undefined;
+
+    if (body.send_confirmation && customer && appointment) {
+      const templateKey =
+        CONFIRMATION_TEMPLATE_BY_TYPE[appointment.type] ?? "appt_test_drive_confirm";
+      const template = getTemplate(templateKey);
+      if (template) {
+        const rendered = renderTemplate({
+          customer,
+          template,
+          appointment,
+          dealership: dealershipName(),
+        });
+        const { status } = await sendAndLogEmail(customer, rendered.subject, rendered.body);
+        confirmation = { status };
+        logActivity(customer.id, "appointment", `Confirmation emailed for: ${appointment.title}`);
+      }
+    } else if (customer) {
+      logActivity(customer.id, "appointment", `Appointment scheduled: ${body.title}`);
+    }
   }
+
   const row = db.prepare("SELECT * FROM appointments WHERE id = ?").get(id);
-  return ok({ appointment: row }, 201);
+  return ok({ appointment: row, confirmation }, 201);
 }
