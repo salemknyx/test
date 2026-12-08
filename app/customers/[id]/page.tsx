@@ -15,6 +15,7 @@ import {
   fmtDateTime,
   fmtMoney,
 } from "@/lib/format";
+import { DEAL_STATUS_COLORS, DEAL_STATUS_LABELS, DEAL_TYPE_LABELS } from "@/lib/dms-format";
 
 type Detail = {
   customer: {
@@ -35,6 +36,33 @@ type Detail = {
   files: Array<{ id: number; filename: string; doc_type: string; size: number; uploaded_at: string }>;
   turbopass: Array<{ id: number; uuid: string; report_type: string; status: string; mode: string; result: string; created_at: string }>;
   activities: Array<{ id: number; kind: string; detail: string; created_at: string }>;
+  deals: Array<{
+    id: number;
+    deal_type: string;
+    selling_price: number | null;
+    down_payment: number | null;
+    trade_value: number | null;
+    term_months: number | null;
+    apr: number | null;
+    monthly_payment: number | null;
+    lender: string;
+    status: string;
+    stock_number: string | null;
+    v_year: number | null;
+    v_make: string | null;
+    v_model: string | null;
+  }>;
+  submissions: Array<{
+    id: number;
+    deal_id: number;
+    lender_name: string;
+    income_source: string;
+    verified_income: number | null;
+    status: string;
+    response_notes: string | null;
+    created_at: string;
+  }>;
+  verifiedIncome: { reportId: number; reportType: string; monthlyIncome: number | null; employer: string | null; completedAt: string } | null;
   stages: string[];
 };
 
@@ -47,7 +75,7 @@ type TemplatePick = {
   rendered_body: string | null;
 };
 
-const TABS = ["Email", "Files", "TurboPass", "Appointments", "Activity"] as const;
+const TABS = ["Email", "Files", "TurboPass", "Appointments", "Deals", "Activity"] as const;
 
 export default function CustomerPage() {
   const params = useParams<{ id: string }>();
@@ -454,6 +482,68 @@ export default function CustomerPage() {
             ))}
             {data.appointments.length === 0 && <div className="p-4 text-sm text-slate-500">Nothing scheduled.</div>}
           </div>
+        </div>
+      )}
+
+      {tab === "Deals" && (
+        <div className="space-y-4">
+          {data.verifiedIncome && (
+            <div className="card p-4 flex flex-wrap items-center gap-3 text-sm">
+              <span className="badge bg-emerald-100 text-emerald-700">TurboPass verified</span>
+              <span className="font-medium">
+                {data.verifiedIncome.reportType} report
+                {data.verifiedIncome.monthlyIncome != null &&
+                  ` · ${fmtMoney(data.verifiedIncome.monthlyIncome)}/mo verified income`}
+                {data.verifiedIncome.employer && ` · ${data.verifiedIncome.employer}`}
+              </span>
+            </div>
+          )}
+
+          {data.deals.length === 0 && (
+            <div className="card p-4 text-sm text-slate-500">
+              No deals yet. Create one from the <Link href="/deals" className="text-brand-600 hover:underline">Deals</Link> page.
+            </div>
+          )}
+
+          {data.deals.map((d) => (
+            <div key={d.id} className="card p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-medium">
+                  {d.v_year ?? ""} {d.v_make ?? ""} {d.v_model ?? ""} {d.stock_number ? `(Stock ${d.stock_number})` : ""}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="badge bg-slate-100 text-slate-600">{DEAL_TYPE_LABELS[d.deal_type] ?? d.deal_type}</span>
+                  <span className={`badge ${DEAL_STATUS_COLORS[d.status] ?? "bg-slate-100 text-slate-600"}`}>
+                    {DEAL_STATUS_LABELS[d.status] ?? d.status}
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <div><div className="text-xs text-slate-400">Selling Price</div>{fmtMoney(d.selling_price)}</div>
+                <div><div className="text-xs text-slate-400">Down + Trade</div>{fmtMoney((d.down_payment ?? 0) + (d.trade_value ?? 0))}</div>
+                <div><div className="text-xs text-slate-400">Payment</div>{fmtMoney(d.monthly_payment)}/mo</div>
+                <div><div className="text-xs text-slate-400">Lender</div>{d.lender || "—"}</div>
+              </div>
+              {data.submissions.filter((x) => x.deal_id === d.id).length > 0 && (
+                <div className="border-t border-slate-100 pt-3 space-y-2">
+                  <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Lender submissions</div>
+                  {data.submissions.filter((x) => x.deal_id === d.id).map((x) => (
+                    <div key={x.id} className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="font-medium">{x.lender_name}</span>
+                      <span className={`badge ${x.status === "approved" || x.status === "funded" ? "bg-emerald-100 text-emerald-700" : x.status === "declined" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}`}>
+                        {x.status}
+                      </span>
+                      <span className="text-xs text-slate-400">
+                        via TurboPass {x.income_source}
+                        {x.verified_income != null && ` · ${fmtMoney(x.verified_income)}/mo verified`}
+                      </span>
+                      {x.response_notes && <span className="text-xs text-slate-500 italic">“{x.response_notes}”</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
 

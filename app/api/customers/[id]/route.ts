@@ -9,6 +9,7 @@ import {
   type ActivityRow,
 } from "@/lib/db";
 import { fail, ok, readJson } from "@/lib/api";
+import { getVerifiedIncome } from "@/lib/deals";
 
 export const dynamic = "force-dynamic";
 
@@ -49,8 +50,33 @@ export async function GET(_req: Request, { params }: Params) {
   const activities = db
     .prepare("SELECT * FROM activities WHERE customer_id = ? ORDER BY created_at DESC LIMIT 50")
     .all(id) as ActivityRow[];
+  const deals = db
+    .prepare(
+      `SELECT d.*, v.stock_number, v.year AS v_year, v.make AS v_make, v.model AS v_model, v.trim AS v_trim
+       FROM deals d LEFT JOIN vehicles v ON v.id = d.vehicle_id
+       WHERE d.customer_id = ? ORDER BY d.created_at DESC`
+    )
+    .all(id) as Array<Record<string, unknown>>;
+  const submissions = db
+    .prepare(
+      `SELECT s.*, l.name AS lender_name FROM deal_submissions s
+       LEFT JOIN lenders l ON l.id = s.lender_id
+       WHERE s.deal_id IN (SELECT id FROM deals WHERE customer_id = ?) ORDER BY s.created_at DESC`
+    )
+    .all(id) as Array<Record<string, unknown>>;
 
-  return ok({ customer, emails, appointments, files, turbopass, activities, stages: STAGES });
+  return ok({
+    customer,
+    emails,
+    appointments,
+    files,
+    turbopass,
+    activities,
+    deals,
+    submissions,
+    verifiedIncome: getVerifiedIncome(id),
+    stages: STAGES,
+  });
 }
 
 export async function PATCH(req: Request, { params }: Params) {

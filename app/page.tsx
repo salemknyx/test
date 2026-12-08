@@ -36,7 +36,15 @@ type Dash = {
     status: string;
     created_at: string;
   }>;
-  stats: { active_deals: number; sold: number; docs_needed: number; verifications_pending: number };
+  stats: {
+    active_deals: number;
+    sold: number;
+    docs_needed: number;
+    verifications_pending: number;
+    units_in_stock: number;
+    inventory_value: number;
+    deals_pending_funding: number;
+  };
 };
 
 export default function DashboardPage() {
@@ -50,8 +58,14 @@ export default function DashboardPage() {
 
   if (!data) return <div className="text-slate-500">Loading…</div>;
 
+  const fmtMoney = (n: number) =>
+    "$" + n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+
   const cards = [
     { label: "Active Deals", value: data.stats.active_deals, href: "/pipeline" },
+    { label: "Pending Funding", value: data.stats.deals_pending_funding, href: "/deals" },
+    { label: "Units In Stock", value: data.stats.units_in_stock, href: "/inventory" },
+    { label: "Inventory Value", value: fmtMoney(data.stats.inventory_value), href: "/inventory" },
     { label: "Sold This Month", value: data.stats.sold, href: "/pipeline" },
     { label: "Docs Needed", value: data.stats.docs_needed, href: "/customers" },
     { label: "Verifications Pending", value: data.stats.verifications_pending, href: "/turbopass" },
@@ -62,7 +76,7 @@ export default function DashboardPage() {
       <h1 className="text-2xl font-bold tracking-tight mb-1">Good selling today 👋</h1>
       <p className="text-slate-500 mb-6 text-sm">Your pipeline, calendar, and verifications at a glance.</p>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4 mb-8">
         {cards.map((c) => (
           <Link key={c.label} href={c.href} className="card p-4 hover:border-brand-400 transition-colors">
             <div className="text-3xl font-bold">{c.value}</div>

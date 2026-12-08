@@ -41,6 +41,21 @@ export async function GET() {
         .get() as { c: number }
     ).c,
     verifications_pending: pendingReports.length,
+    units_in_stock: (
+      db
+        .prepare("SELECT COUNT(*) AS c FROM vehicles WHERE status IN ('in_stock','incoming')")
+        .get() as { c: number }
+    ).c,
+    inventory_value: (
+      db
+        .prepare("SELECT COALESCE(SUM(asking_price), 0) AS v FROM vehicles WHERE status = 'in_stock'")
+        .get() as { v: number }
+    ).v,
+    deals_pending_funding: (
+      db
+        .prepare("SELECT COUNT(*) AS c FROM deals WHERE status IN ('pending_lender','approved')")
+        .get() as { c: number }
+    ).c,
   };
 
   return ok({ counts, recent, upcoming, pendingReports, stats });
